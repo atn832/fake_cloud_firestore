@@ -683,6 +683,11 @@ void main() {
       expect(
           FieldValue.serverTimestamp() == FieldValue.serverTimestamp(), isTrue);
       expect(FieldValue.delete() == FieldValue.serverTimestamp(), isFalse);
+      expect(FieldValue.minimum(1), FieldValue.minimum(1));
+      expect(FieldValue.maximum(1), FieldValue.maximum(1));
+      expect(FieldValue.minimum(1), isNot(FieldValue.maximum(1)));
+      expect(FieldValue.minimum(1), isNot(FieldValue.minimum(2)));
+      expect(FieldValue.minimum(1), isNot(FieldValue.increment(1)));
     });
 
     test('FieldValue.delete() deletes key values', () async {
@@ -720,6 +725,41 @@ void main() {
       final users = await firestore.collection('users').get();
       final bob = users.docs.first;
       expect(bob.get('created'), fixedTimestamp);
+    });
+
+    test('minimum and maximum use the winning number and its type', () async {
+      final doc = FakeFirebaseFirestore().doc('root/foo');
+      await doc.set({'low': FieldValue.minimum(5), 'high': 'unknown'});
+      expect((await doc.get()).get('low'), 5);
+      await doc.update({
+        'low': FieldValue.minimum(2.5),
+        'high': FieldValue.maximum(3.5),
+      });
+      expect((await doc.get()).get('high'), 3.5);
+      await doc.update({
+        'low': FieldValue.minimum(4),
+        'high': FieldValue.maximum(6),
+      });
+      final data = (await doc.get()).data()!;
+      expect(data['low'], 2.5);
+      expect(data['high'], 6);
+      expect(data['high'], isA<int>());
+    });
+
+    test('maximum and minimum preserve ties and propagate NaN', () async {
+      final doc = FakeFirebaseFirestore().doc('root/foo');
+      await doc.set({'n': 3, 'zero': -0.0, 'a': 7, 'b': double.nan});
+      await doc.update({
+        'zero': FieldValue.maximum(0),
+        'n': FieldValue.minimum(3.0),
+        'a': FieldValue.minimum(double.nan),
+        'b': FieldValue.maximum(1),
+      });
+      final data = (await doc.get()).data()!;
+      expect(data['n'], isA<int>());
+      expect((data['zero'] as num).isNegative, isTrue);
+      expect(data['a'], isNaN);
+      expect(data['b'], isNaN);
     });
 
     test('FieldValue.increment() increments number', () async {
