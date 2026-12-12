@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:fake_firebase_security_rules/fake_firebase_security_rules.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
@@ -48,6 +49,10 @@ service cloud.firestore {
 ''';
 
 void main() {
+  final throwsPermissionDenied = throwsA(isA<FirebaseException>()
+      .having((e) => e.plugin, 'plugin', 'cloud_firestore')
+      .having((e) => e.code, 'code', 'permission-denied'));
+
   test('by default, allows everything just like before', () {
     final instance = FakeFirebaseFirestore();
     expect(() => instance.doc('users/user1').set({'name': 'zeta'}),
@@ -60,13 +65,14 @@ void main() {
         returnsNormally);
     // Outside of the scope.
     expect(() => instance.doc('outside/doc2').set({'name': 'zeta'}),
-        throwsException);
+        throwsPermissionDenied);
   });
   test('read fails if write only', () {
     final instance =
         FakeFirebaseFirestore(securityRules: allowWriteOnlyDescription);
-    expect(() => instance.doc('some_collection/doc1').get(), throwsException);
-    expect(() => instance.doc('outside/doc2').get(), throwsException);
+    expect(() => instance.doc('some_collection/doc1').get(),
+        throwsPermissionDenied);
+    expect(() => instance.doc('outside/doc2').get(), throwsPermissionDenied);
   });
 
   test('getter setter', () async {

@@ -174,7 +174,12 @@ class FakeFirebaseFirestore implements FirebaseFirestore {
     };
     path = 'databases/fake-database/documents/$path';
     if (!securityRules.isAllowed(path, method, variables: context)) {
-      throw Exception('$method on $path with context $context is not allowed.');
+      throw FirebaseException(
+        plugin: 'cloud_firestore',
+        code: 'permission-denied',
+        message:
+            'The caller does not have permission to execute the specified operation.',
+      );
     }
   }
 
