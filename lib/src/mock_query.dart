@@ -92,42 +92,29 @@ class MockQuery<T extends Object?> extends FakeQueryWithParent<T> {
 
       int doCompare(dynamic field, bool descending, DocumentSnapshot<T> d1,
           DocumentSnapshot<T> d2) {
-        dynamic value1;
-        if (field is String) {
+        Object? readValue(DocumentSnapshot<T> doc) {
+          if (field == FieldPath.documentId) return doc.id;
+          if (field is! String) return null;
           try {
-            value1 = d1.get(field) as Comparable;
-          } catch (error) {
-            // This catch catches the case when the key/value does not exist
-            // and the case when the value is null, and as a result not a
-            // Comparable.
-            value1 = null;
+            return doc.get(field);
+          } catch (_) {
+            // Treat a missing field as null.
+            return null;
           }
-        } else if (field == FieldPath.documentId) {
-          value1 = d1.id;
         }
-        dynamic value2;
-        if (field is String) {
-          try {
-            value2 = d2.get(field);
-          } catch (error) {
-            // This catch catches only the case when the key/value does not
-            // exist.
-            value2 = null;
-          }
-        } else if (field == FieldPath.documentId) {
-          value2 = d2.id;
-        }
-        if (value1 == null && value2 == null) {
-          return 0;
-        }
-        // Return null values first.
-        if (value1 == null) {
-          return -1;
-        }
-        if (value2 == null) {
-          return 1;
-        }
-        final compare = value1.compareTo(value2);
+
+        // Firestore orders null, false and true before all other values.
+        // Dart booleans do not implement Comparable.
+        final compare = switch ((readValue(d1), readValue(d2))) {
+          (null, null) => 0,
+          (null, _) => -1,
+          (_, null) => 1,
+          (bool a, bool b) => (a ? 1 : 0).compareTo(b ? 1 : 0),
+          (bool _, _) => -1,
+          (_, bool _) => 1,
+          (Comparable a, Comparable b) => a.compareTo(b),
+          _ => 0,
+        };
         return descending ? -compare : compare;
       }
 

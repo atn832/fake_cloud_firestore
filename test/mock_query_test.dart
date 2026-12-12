@@ -521,6 +521,37 @@ void main() {
     ));
   });
 
+  for (final descending in [false, true]) {
+    test('orderBy sorts boolean fields (descending: $descending)', () async {
+      final users = FakeFirebaseFirestore().collection('users');
+      await users.doc('b').set({'active': false});
+      await users.doc('c').set({'active': true});
+      await users.doc('a').set({'active': false});
+
+      final result = await users
+          .orderBy('active', descending: descending)
+          .orderBy(FieldPath.documentId)
+          .get();
+
+      expect(result.docs.map((doc) => doc.id),
+          descending ? ['c', 'a', 'b'] : ['a', 'b', 'c']);
+    });
+
+    test(
+        'orderBy sorts booleans between null and numbers (descending: $descending)',
+        () async {
+      final items = FakeFirebaseFirestore().collection('items');
+      for (final value in [true, -1, null, false, 0]) {
+        await items.add({'value': value});
+      }
+
+      final result = await items.orderBy('value', descending: descending).get();
+      final expected = [null, false, true, -1, 0];
+      expect(result.docs.map((doc) => doc.get('value')),
+          descending ? expected.reversed : expected);
+    });
+  }
+
   test('orderBy returns documents sorted by documentID', () async {
     final instance = FakeFirebaseFirestore();
     await instance.collection('users').doc('3').set({'value': 3});
