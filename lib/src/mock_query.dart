@@ -456,11 +456,11 @@ class MockQuery<T extends Object?> extends FakeQueryWithParent<T> {
       bool? isNull}) {
     if (isEqualTo != null) {
       isEqualTo = transformValue(isEqualTo, timestampFromDateTime);
-      return value == isEqualTo;
+      return deepEqual(value, isEqualTo);
     } else if (isNotEqualTo != null) {
       isNotEqualTo = transformValue(isNotEqualTo, timestampFromDateTime);
       // requires that value is not null AND not equal to the argument
-      return value != null && value != isNotEqualTo;
+      return value != null && !deepEqual(value, isNotEqualTo);
     } else if (isNull != null) {
       final valueIsNull = value == null;
       return isNull ? valueIsNull : !valueIsNull;
@@ -539,10 +539,7 @@ class MockQuery<T extends Object?> extends FakeQueryWithParent<T> {
         );
       }
       whereIn = transformValue(whereIn, timestampFromDateTime) as List;
-      if (whereIn.contains(value)) {
-        return true;
-      }
-      return false;
+      return whereIn.any((item) => deepEqual(value, item));
     } else if (whereNotIn != null) {
       if (whereNotIn.length > 10) {
         throw ArgumentError(
@@ -555,10 +552,7 @@ class MockQuery<T extends Object?> extends FakeQueryWithParent<T> {
         );
       }
       whereNotIn = transformValue(whereNotIn, timestampFromDateTime) as List;
-      if (whereNotIn.contains(value)) {
-        return false;
-      }
-      return true;
+      return !whereNotIn.any((item) => deepEqual(value, item));
     }
     throw 'Unsupported';
   }

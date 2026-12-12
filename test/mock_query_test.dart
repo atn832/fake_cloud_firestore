@@ -333,6 +333,33 @@ void main() {
     expect(snapshot.docs.first.get('tag'), equals('mostrecent'));
   });
 
+  test('isEqualTo compares list contents in order', () async {
+    final collection = FakeFirebaseFirestore().collection('test');
+    await collection.doc('match').set({
+      'tags': ['a', 'b']
+    });
+    await collection.doc('reversed').set({
+      'tags': ['b', 'a']
+    });
+
+    final result = await collection.where('tags', isEqualTo: ['a', 'b']).get();
+    expect(result.docs.map((doc) => doc.id), ['match']);
+  });
+
+  test('isNotEqualTo excludes equal lists and missing fields with Filter',
+      () async {
+    final collection = FakeFirebaseFirestore().collection('test');
+    await collection.doc('equal').set({'tags': []});
+    await collection.doc('different').set({
+      'tags': ['a']
+    });
+    await collection.doc('missing').set({'other': []});
+
+    final result =
+        await collection.where(Filter('tags', isNotEqualTo: [])).get();
+    expect(result.docs.map((doc) => doc.id), ['different']);
+  });
+
   test('isNotEqualTo where clause', () async {
     final instance = FakeFirebaseFirestore();
     final collection = instance.collection('test');
@@ -787,6 +814,22 @@ void main() {
     }));
   });
 
+  test('whereIn matches maps regardless of key order', () async {
+    final collection = FakeFirebaseFirestore().collection('test');
+    await collection.doc('match').set({
+      'position': {'x': 1, 'y': 2}
+    });
+    await collection.doc('other').set({
+      'position': {'x': 2, 'y': 1}
+    });
+
+    final result = await collection.where('position', whereIn: [
+      {'x': 0, 'y': 0},
+      {'y': 2, 'x': 1}
+    ]).get();
+    expect(result.docs.map((doc) => doc.id), ['match']);
+  });
+
   test('whereIn', () async {
     final instance = FakeFirebaseFirestore();
     await instance.collection('contestants').add({
@@ -880,6 +923,21 @@ void main() {
         .listen(null, onError: expectAsync1((error) {
       expect(error, isA<ArgumentError>());
     }));
+  });
+
+  test('whereNotIn excludes maps with the same contents', () async {
+    final collection = FakeFirebaseFirestore().collection('test');
+    await collection.doc('equal').set({
+      'position': {'x': 1, 'y': 2}
+    });
+    await collection.doc('other').set({
+      'position': {'x': 1, 'y': 3}
+    });
+
+    final result = await collection.where('position', whereNotIn: [
+      {'x': 1, 'y': 2}
+    ]).get();
+    expect(result.docs.map((doc) => doc.id), ['other']);
   });
 
   test('whereNotIn', () async {
