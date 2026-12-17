@@ -14,5 +14,5 @@ class WriteTask<T> {
   // Is null if command is delete.
   T? data;
   // Is defined only for setData.
-  bool? merge;
+  SetOptions? options;
 }

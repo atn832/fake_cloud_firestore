@@ -242,7 +242,7 @@ class _DummyTransaction implements Transaction {
   Transaction set<T>(DocumentReference<T> documentReference, T data,
       [SetOptions? options]) {
     _foundWrite = true;
-    documentReference.set(data);
+    documentReference.set(data, options);
     return this;
   }
 }

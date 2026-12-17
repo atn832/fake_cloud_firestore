@@ -15,7 +15,7 @@ class MockWriteBatch implements WriteBatch {
       ..command = WriteCommand.setData
       ..document = document
       ..data = data
-      ..merge = options?.merge);
+      ..options = options);
   }
 
   @override
@@ -41,11 +41,7 @@ class MockWriteBatch implements WriteBatch {
     for (final task in tasks) {
       switch (task.command) {
         case WriteCommand.setData:
-          if (task.merge != null) {
-            await task.document.set(task.data!, SetOptions(merge: task.merge));
-          } else {
-            await task.document.set(task.data!);
-          }
+          await task.document.set(task.data!, task.options);
           break;
         case WriteCommand.updateData:
           await task.document.update(task.data!);

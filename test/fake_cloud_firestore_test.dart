@@ -940,6 +940,103 @@ void main() {
     });
   });
 
+  group('SetOptions.mergeFields', () {
+    test('merges selected nested fields and null values only', () async {
+      final firestore = FakeFirebaseFirestore();
+      final doc = firestore.doc('users/alice');
+      await doc.set({
+        'profile': {'name': 'Alice', 'age': 30},
+        'active': true,
+        'other': 'old',
+      });
+
+      await doc.set({
+        'profile': {'name': 'Alicia', 'age': 31},
+        'active': null,
+        'other': 'new',
+      }, SetOptions(mergeFields: ['profile.name', 'active']));
+
+      expect((await doc.get()).data(), {
+        'profile': {'name': 'Alicia', 'age': 30},
+        'active': null,
+        'other': 'old',
+      });
+    });
+
+    test('replaces a selected map and preserves literal dots in FieldPath',
+        () async {
+      final firestore = FakeFirebaseFirestore();
+      final doc = firestore.doc('users/alice');
+      await doc.set({
+        'profile': {'name': 'Alice', 'age': 30},
+        'literal': {'dot': 'nested'},
+      });
+
+      await doc.set(
+          {
+            'profile': {'name': 'Alicia'},
+            'literal.dot': 'literal value',
+          },
+          SetOptions(mergeFields: [
+            'profile',
+            FieldPath(['literal.dot'])
+          ]));
+
+      expect((await doc.get()).data(), {
+        'profile': {'name': 'Alicia'},
+        'literal': {'dot': 'nested'},
+        'literal.dot': 'literal value',
+      });
+    });
+
+    test('rejects missing fields before changing the document', () async {
+      final firestore = FakeFirebaseFirestore();
+      final doc = firestore.doc('users/alice');
+      await doc.set({'name': 'Alice'});
+
+      await expectLater(
+        doc.set(
+            {'name': 'Alicia'}, SetOptions(mergeFields: ['name', 'missing'])),
+        throwsArgumentError,
+      );
+      expect((await doc.get()).data(), {'name': 'Alice'});
+    });
+
+    test('applies field transforms only to selected fields', () async {
+      final firestore = FakeFirebaseFirestore();
+      final doc = firestore.doc('users/alice');
+      await doc.set({'count': 2, 'other': 5});
+
+      await doc.set({
+        'count': FieldValue.increment(1),
+        'other': FieldValue.increment(1),
+      }, SetOptions(mergeFields: ['count']));
+
+      expect((await doc.get()).data(), {'count': 3, 'other': 5});
+    });
+
+    test('preserves options in batch and transaction sets', () async {
+      final firestore = FakeFirebaseFirestore();
+      final batchDoc = firestore.doc('users/batch');
+      final transactionDoc = firestore.doc('users/transaction');
+      await batchDoc.set({'name': 'Alice', 'other': 'old'});
+      await transactionDoc.set({'name': 'Alice', 'other': 'old'});
+      final options = SetOptions(mergeFields: ['name']);
+      final data = {'name': 'Alicia', 'other': 'new'};
+
+      final batch = firestore.batch();
+      batch.set(batchDoc, data, options);
+      await batch.commit();
+      await firestore.runTransaction((transaction) async {
+        transaction.set(transactionDoc, data, options);
+      });
+
+      expect((await batchDoc.get()).data(), {'name': 'Alicia', 'other': 'old'});
+      expect((await transactionDoc.get()).data(),
+          {'name': 'Alicia', 'other': 'old'});
+    });
+  });
+
   group('Field paths', () {
     test('Get "a.b" type paths', () async {
       final firestore = FakeFirebaseFirestore();
