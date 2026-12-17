@@ -110,8 +110,30 @@ class MockDocumentReference<T extends Object?>
   }
 
   /// Sets document raw data. Does not check for existence.
-  Future<void> _setRawData(Map<Object, Object?> data) async {
+  Future<void> _setRawData(Map<Object, Object?> data,
+      {List<FieldPath>? mergeFields}) async {
     validateDocumentValue(data);
+    // Copy before writing so subsequent changes to the input do not affect
+    // the stored document.
+    final copy = deepCopy(data);
+    final selectedFields = <FieldPath, dynamic>{};
+    if (mergeFields != null) {
+      // Validate every path before modifying the document.
+      for (final field in mergeFields) {
+        if (field.components.isEmpty) {
+          throw ArgumentError.value(field, 'mergeFields', 'Empty field path');
+        }
+        dynamic value = copy;
+        for (final component in field.components) {
+          if (value is! Map || !value.containsKey(component)) {
+            throw ArgumentError.value(
+                field, 'mergeFields', 'Field is missing from the input data');
+          }
+          value = value[component];
+        }
+        selectedFields[field] = value;
+      }
+    }
 
     // If docsData does not have a Map for _path, create it. It should be
     // created regardless of whether data contains data or not.
@@ -119,31 +141,54 @@ class MockDocumentReference<T extends Object?>
       docsData[_path] = <String, dynamic>{};
     }
 
-    // Copy data so that subsequent change to `data` should not affect the data
-    // stored in mock document.
-    final copy = deepCopy(data);
-    copy.forEach((key, value) {
-      // document == root if key is not a composite key
-      final Map<String, dynamic> document;
-      if (key is String) {
-        document = _findNestedDocumentToUpdate(key);
-        if (document != docsData[_path]) {
-          // Example, key: 'foo.bar.username', get 'username' field
-          key = key.split('.').last;
+    if (mergeFields != null) {
+      final fields = selectedFields.keys.toList()
+        ..sort((a, b) => a.components.length.compareTo(b.components.length));
+      final applied = <FieldPath>[];
+      for (final field in fields) {
+        // A selected parent already includes its children.
+        if (applied.any((parent) =>
+            parent.components.length <= field.components.length &&
+            parent.components.asMap().entries.every(
+                (entry) => field.components[entry.key] == entry.value))) {
+          continue;
         }
-      } else if (key is FieldPath) {
-        document = _findNestedDocumentToUpdate(key.components.join('.'));
-        if (document != docsData[_path]) {
-          // Example, key: FieldPath(['foo', 'bar', 'username']), get
-          // 'username' field
-          key = key.components.last;
+        Map<String, dynamic> document = docsData[_path];
+        for (final component
+            in field.components.take(field.components.length - 1)) {
+          if (document[component] is! Map<String, dynamic>) {
+            document[component] = <String, dynamic>{};
+          }
+          document = document[component] as Map<String, dynamic>;
         }
-      } else {
-        throw ArgumentError('Key must be a String or FieldPath');
+        _applyValues(document, field.components.last, selectedFields[field],
+            replaceMaps: true);
+        applied.add(field);
       }
+    } else {
+      copy.forEach((key, value) {
+        // document == root if key is not a composite key
+        final Map<String, dynamic> document;
+        if (key is String) {
+          document = _findNestedDocumentToUpdate(key);
+          if (document != docsData[_path]) {
+            // Example, key: 'foo.bar.username', get 'username' field
+            key = key.split('.').last;
+          }
+        } else if (key is FieldPath) {
+          document = _findNestedDocumentToUpdate(key.components.join('.'));
+          if (document != docsData[_path]) {
+            // Example, key: FieldPath(['foo', 'bar', 'username']), get
+            // 'username' field
+            key = key.components.last;
+          }
+        } else {
+          throw ArgumentError('Key must be a String or FieldPath');
+        }
 
-      _applyValues(document, key, value);
-    });
+        _applyValues(document, key, value);
+      });
+    }
     _firestore.saveDocument(path);
     await QuerySnapshotStreamManager()
         .fireSnapshotUpdate<T>(firestore, path, id: id);
@@ -151,15 +196,20 @@ class MockDocumentReference<T extends Object?>
     return Future.value(null);
   }
 
-  void _applyValues(Map<String, dynamic> document, String key, dynamic value) {
+  void _applyValues(Map<String, dynamic> document, String key, dynamic value,
+      {bool replaceMaps = false}) {
     // Handle the recursive case.
     if (value is Map<String, dynamic>) {
       if (!document.containsKey(key) ||
           document[key] is! Map<String, dynamic>) {
         document[key] = <String, dynamic>{};
       }
+      if (replaceMaps) {
+        (document[key] as Map<String, dynamic>)
+            .removeWhere((subkey, _) => !value.containsKey(subkey));
+      }
       value.forEach((subkey, subvalue) {
-        _applyValues(document[key], subkey, subvalue);
+        _applyValues(document[key], subkey, subvalue, replaceMaps: replaceMaps);
       });
       return;
     }
@@ -213,17 +263,17 @@ class MockDocumentReference<T extends Object?>
     maybeThrowException(this, Invocation.method(#set, [data, options]));
 
     final merge = options?.merge ?? false;
-    if (!merge && docsData.containsKey(_path)) {
-      docsData[_path].clear();
-    }
     Map<String, dynamic> rawData;
     if (_converter == null) {
       assert(data is Map<String, dynamic>);
       rawData = data as Map<String, dynamic>;
     } else {
-      rawData = _converter!.toFirestore(data, null);
+      rawData = _converter!.toFirestore(data, options);
     }
-    return _setRawData(rawData);
+    if (!merge && options?.mergeFields == null && docsData.containsKey(_path)) {
+      docsData[_path].clear();
+    }
+    return _setRawData(rawData, mergeFields: options?.mergeFields);
   }
 
   @override
